@@ -1,5 +1,5 @@
 {
-  description = "Calculon";
+  description = "mlflow-tui";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";

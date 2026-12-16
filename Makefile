@@ -5,7 +5,7 @@ PKG     := ./cmd/mlflow-tui
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build run vuln serve test cover vet format 
+.PHONY: help build run vuln test cover vet format
 
 help: ## list targets
 	@grep -hE '^[a-z-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -13,14 +13,11 @@ help: ## list targets
 build: ## build the binary into bin/
 	go build -o $(BIN) $(PKG)
 
-run: build ##
-	$(BIN) ui $(if $(USER_NAME),--user $(USER_NAME))
+run: build ## build and launch the TUI
+	$(BIN)
 
 vuln: ## scan dependencies for known vulnerabilities
 	govulncheck $(PKG)
-
-serve: build ## serve the dashboards over ssh on SSH_ADDR
-	$(BIN) serve
 
 test: ## run every test
 	go test ./...
