@@ -5,7 +5,7 @@ PKG     := ./cmd/mlflow-tui
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build run vuln test cover vet format
+.PHONY: help build run vuln test cover vet format release-check snapshot
 
 help: ## list targets
 	@grep -hE '^[a-z-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -33,3 +33,9 @@ vet: ## check formatting and vet
 format: ## format the code
 	gofmt -w cmd internal
 
+
+release-check: ## validate .goreleaser.yaml
+	goreleaser check
+
+snapshot: ## build release archives locally into dist/ without publishing
+	goreleaser release --snapshot --clean

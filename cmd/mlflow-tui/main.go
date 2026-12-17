@@ -2,8 +2,10 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
+	"runtime/debug"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -13,11 +15,33 @@ import (
 	"github.com/mgierada/mlflow-tui/internal/ui"
 )
 
+// version is set at release time with -ldflags "-X main.version=...".
+var version = "dev"
+
 func main() {
+	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println("mlflow-tui", resolvedVersion())
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "mlflow-tui:", err)
 		os.Exit(1)
 	}
+}
+
+// resolvedVersion prefers the linker-set version and falls back to the module
+// version recorded by `go install`.
+func resolvedVersion() string {
+	if version != "dev" {
+		return version
+	}
+	info, ok := debug.ReadBuildInfo()
+	if ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return version
 }
 
 func run() error {

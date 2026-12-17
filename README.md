@@ -86,11 +86,41 @@ column to fit, and `space` again narrows it:
 
 - An MLflow tracking server (2.x or 3.x) behind AWS Cognito, with an app client that allows
   `USER_PASSWORD_AUTH`.
-- Go 1.27+ to build (or `nix develop`, which provides it).
+- Go 1.27+ only to build from source (or `nix develop`, which provides it).
 - Artifact preview uses the server's `/get-artifact` route, so it needs the server to proxy
   artifacts (`mlflow server --serve-artifacts`, the default since MLflow 2).
 
 ## 💻 Installation
+
+### Homebrew (macOS)
+
+```sh
+brew install mgierada/tap/mlflow-tui
+```
+
+### Install script (macOS, Linux)
+
+Downloads the latest release for your OS and architecture, verifies its checksum and installs it
+to `/usr/local/bin` (or `~/.local/bin` when that is not writable):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mgierada/mlflow-tui/main/install.sh | sh
+```
+
+Pin a version or choose the directory with `VERSION` and `INSTALL_DIR`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mgierada/mlflow-tui/main/install.sh \
+  | VERSION=v0.1.0 INSTALL_DIR="$HOME/bin" sh
+```
+
+### Prebuilt binaries
+
+Download a `tar.gz` for `darwin`/`linux` and `amd64`/`arm64` from the
+[releases page](https://github.com/mgierada/mlflow-tui/releases), check it against
+`checksums.txt`, and put `mlflow-tui` on your `PATH`.
+
+### With Go
 
 ```sh
 go install github.com/mgierada/mlflow-tui/cmd/mlflow-tui@latest
@@ -103,6 +133,8 @@ make build   # binary: bin/mlflow-tui
 ```
 
 With Nix, `nix develop` gives a shell with Go and the linters.
+
+Check the installed version with `mlflow-tui --version`.
 
 ## 🚀 Usage
 
@@ -171,6 +203,20 @@ make vet      # gofmt check + go vet
 make cover    # tests with coverage
 make vuln     # govulncheck
 ```
+
+### Releasing
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`: `make vet` and `make test` first, then
+[GoReleaser](https://goreleaser.com) builds the binaries, publishes a GitHub release with
+checksums and a changelog, and updates the cask in
+[`mgierada/homebrew-tap`](https://github.com/mgierada/homebrew-tap).
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+`make release-check` validates the config and `make snapshot` builds the archives into `dist/`
+locally without publishing.
 
 Layout:
 
