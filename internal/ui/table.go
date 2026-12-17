@@ -24,12 +24,12 @@ type table struct {
 	cursor, offset, height int
 }
 
-// flexMin is the narrowest the flex column may get before others shrink.
+// flexMin is the default narrowest width of a flex column.
 const flexMin = 12
 
 // layoutColumns distributes width across columns: shrink non-flex columns
-// (right to left, down to their min) until the flex column gets at least
-// flexMin, then give the flex column whatever is left.
+// (right to left, down to their min) until the flex column gets at least its
+// min (flexMin if unset), then give the flex column whatever is left.
 func layoutColumns(cols []column, width int) []column {
 	out := append([]column(nil), cols...)
 	fixed := len(out) - 1 // separators
@@ -41,7 +41,7 @@ func layoutColumns(cols []column, width int) []column {
 	reserve := 0
 	for _, c := range out {
 		if c.flex {
-			reserve = flexMin
+			reserve = flexReserve(c)
 		}
 	}
 	over := fixed + reserve - width
@@ -57,10 +57,17 @@ func layoutColumns(cols []column, width int) []column {
 	}
 	for i := range out {
 		if out[i].flex {
-			out[i].width = max(flexMin, width-fixed)
+			out[i].width = max(flexReserve(out[i]), width-fixed)
 		}
 	}
 	return out
+}
+
+func flexReserve(c column) int {
+	if c.min > 0 {
+		return c.min
+	}
+	return flexMin
 }
 
 // clamp keeps cursor in range and the cursor row visible.

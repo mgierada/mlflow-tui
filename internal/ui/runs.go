@@ -39,9 +39,12 @@ type runsTab struct {
 	// gen invalidates in-flight page requests after a filter/sort/refresh reset.
 	gen int
 
-	filter  string
-	sortIdx int
-	asc     bool
+	filter string
+	// filterAt is "now" for relative date tokens, fixed when the filter is
+	// applied so every page of one query uses the same range.
+	filterAt time.Time
+	sortIdx  int
+	asc      bool
 	// expanded widens the run name column to fit names on screen; toggled by space.
 	expanded bool
 
@@ -59,7 +62,7 @@ func sortOptions(metrics []string) []sortOption {
 		{"Run name", "attributes.run_name"},
 	}
 	for _, m := range metrics {
-		opts = append(opts, sortOption{m, fmt.Sprintf("metrics.`%s`", m)})
+		opts = append(opts, sortOption{metricTitle(m), fmt.Sprintf("metrics.`%s`", m)})
 	}
 	return opts
 }
@@ -87,7 +90,16 @@ func (t *runsTab) reset() {
 	t.loading = false
 	t.started = false
 	t.gen++
+	t.filterAt = time.Now()
 	t.tbl.cursor, t.tbl.offset = 0, 0
+}
+
+// filterNow is the reference time for relative date tokens.
+func (t *runsTab) filterNow() time.Time {
+	if t.filterAt.IsZero() {
+		return time.Now()
+	}
+	return t.filterAt
 }
 
 func (t *runsTab) selected() (mlflow.Run, bool) {
@@ -143,7 +155,7 @@ func (a *App) fetchPage(idx int) tea.Cmd {
 	t.started, t.loading = true, true
 	req := mlflow.SearchRunsRequest{
 		ExperimentIDs: []string{t.exp.ExperimentID},
-		Filter:        mlflow.RunFilter(t.filter),
+		Filter:        mlflow.RunFilter(t.filter, t.filterNow()),
 		MaxResults:    a.cfg.PageSize,
 		OrderBy:       t.orderBy(a.cfg.Metrics),
 		PageToken:     t.nextToken,
@@ -267,50 +279,89 @@ func (a *App) copyModelURI(r mlflow.Run) tea.Cmd {
 	return a.copy(uri)
 }
 
-// runNameWidth is the default width of the run name column.
-const runNameWidth = 32
+// Column widths of the runs table.
+const (
+	runNameWidth   = 32 // run name minimum; it grows into spare width
+	runNameNarrow  = 16 // run name minimum on very narrow terminals
+	startedWidth   = 16 // "2006-01-02 15:04"
+	startedNarrow  = 10 // "2006-01-02"
+	uriMinWidth    = 14
+	metricMinWidth = 9
+)
 
-// uriWidth fits the longest model URI among loaded runs.
-func (a *App) uriWidth(t *runsTab) int {
-	w := len("Model URI")
-	for _, r := range t.runs {
-		w = max(w, len(a.modelURIText(r)))
-	}
-	return w
+// runCol is one runs table column plus how to fill and style its cells.
+type runCol struct {
+	column
+	value func(r mlflow.Run) string
+	style func(r mlflow.Run) (lipgloss.Style, bool)
 }
 
-// nameWidth is runNameWidth, or while expanded the longest run name on
-// screen (so the column stays stable as the cursor moves), capped to fit.
-func (a *App) nameWidth(t *runsTab, others int) int {
-	if !t.expanded {
-		return runNameWidth
+// runTable lays out the runs table for the current terminal width.
+//
+// Run name takes all spare width (at least runNameWidth). When the terminal is
+// too narrow, columns give way in order: Model URI and Started shrink to their
+// minimum (Started drops the time), metric columns are hidden from the right,
+// and finally the run name minimum drops to runNameNarrow.
+func (a *App) runTable(t *runsTab) ([]column, [][]string, cellStyler) {
+	cols := a.fitRunCols(a.runCols(t), a.width)
+	layout := make([]column, len(cols))
+	for i, c := range cols {
+		layout[i] = c.column
 	}
-	w := runNameWidth
-	end := min(len(t.runs), t.tbl.offset+t.tbl.height)
-	for _, r := range t.runs[t.tbl.offset:end] {
-		w = max(w, lipgloss.Width(r.Info.RunName))
+	layout = layoutColumns(layout, a.width)
+	for i := range cols {
+		cols[i].width = layout[i].width
+		if strings.HasPrefix(cols[i].title, "Started") {
+			cols[i].value = startedValue(cols[i].width)
+		}
 	}
-	return min(w, max(runNameWidth, a.width-others))
+
+	rows := make([][]string, len(t.runs))
+	for i, r := range t.runs {
+		row := make([]string, len(cols))
+		for c, col := range cols {
+			row[c] = col.value(r)
+		}
+		rows[i] = row
+	}
+	styler := func(row, col int) (lipgloss.Style, bool) {
+		if cols[col].style == nil {
+			return lipgloss.Style{}, false
+		}
+		return cols[col].style(t.runs[row])
+	}
+	return layout, rows, styler
 }
 
-// runColumns builds the runs table layout for the current width.
-func (a *App) runColumns(t *runsTab) []column {
-	metrics := []column{}
+// runCols lists every column at its preferred width, sort column marked.
+func (a *App) runCols(t *runsTab) []runCol {
+	cols := []runCol{
+		{
+			column: column{title: " ", width: 1},
+			value:  func(r mlflow.Run) string { g, _ := statusGlyph(r.Info.Status); return g },
+			style:  func(r mlflow.Run) (lipgloss.Style, bool) { _, st := statusGlyph(r.Info.Status); return st, true },
+		},
+		{
+			column: column{title: "Run name", flex: true, min: a.expandedNameWidth(t)},
+			value:  func(r mlflow.Run) string { return r.Info.RunName },
+		},
+	}
 	for _, m := range a.cfg.Metrics {
-		metrics = append(metrics, column{title: m, width: max(9, len(m)), right: true})
+		cols = append(cols, runCol{
+			column: column{title: metricTitle(m), width: max(metricMinWidth, len(metricTitle(m))), right: true},
+			value:  func(r mlflow.Run) string { return formatMetric(r, m) },
+		})
 	}
-	started := column{title: "Started", width: 16, min: 10}
-	uri := column{title: "Model URI", width: a.uriWidth(t), min: 14}
+	muted := func(mlflow.Run) (lipgloss.Style, bool) { return styleMuted, true }
+	cols = append(cols,
+		runCol{column: column{title: "Started", width: startedWidth, min: startedNarrow}, value: startedValue(startedWidth)},
+		runCol{
+			column: column{title: "Model URI", width: a.uriWidth(t), min: uriMinWidth},
+			value:  a.modelURIText,
+			style:  muted,
+		},
+	)
 
-	others := 2 + started.width + 1 + 1 + 14 // status, started, separators, min uri
-	for _, m := range metrics {
-		others += m.width + 1
-	}
-	cols := []column{{title: " ", width: 1}, {title: "Run name", width: a.nameWidth(t, others)}}
-	cols = append(cols, metrics...)
-	cols = append(cols, started, uri)
-
-	// Mark the sort column in its header.
 	label := sortOptions(a.cfg.Metrics)[t.sortIdx].label
 	arrow := " ↓"
 	if t.asc {
@@ -321,33 +372,100 @@ func (a *App) runColumns(t *runsTab) []column {
 			cols[i].title += arrow
 		}
 	}
-	return layoutColumns(cols, a.width)
+	return cols
 }
 
-func (a *App) runRows(t *runsTab) [][]string {
-	rows := make([][]string, len(t.runs))
-	for i, r := range t.runs {
-		glyph, _ := statusGlyph(r.Info.Status)
-		row := []string{glyph, r.Info.RunName}
-		for _, m := range a.cfg.Metrics {
-			row = append(row, formatMetric(r, m))
+// fitRunCols drops metric columns from the right, then lowers the run name
+// minimum, until every column fits at its minimum width. An expanded run name
+// is capped first so expanding never hides metrics.
+func (a *App) fitRunCols(cols []runCol, width int) []runCol {
+	name := &cols[1]
+	others := minWidth(cols) - name.min
+	name.min = max(runNameWidth, min(name.min, width-others))
+
+	for minWidth(cols) > width {
+		last := lastMetric(cols, a.cfg.Metrics)
+		if last < 0 {
+			break
 		}
-		rows[i] = append(row, formatTime(int64(r.Info.StartTime)), a.modelURIText(r))
+		cols = append(cols[:last:last], cols[last+1:]...)
 	}
-	return rows
+	if over := minWidth(cols) - width; over > 0 {
+		cols[1].min = max(runNameNarrow, cols[1].min-over)
+	}
+	return cols
 }
 
-func (a *App) runStyler(t *runsTab) cellStyler {
-	uriCol := 2 + len(a.cfg.Metrics) + 1
-	return func(row, col int) (lipgloss.Style, bool) {
-		switch col {
-		case 0:
-			_, st := statusGlyph(t.runs[row].Info.Status)
-			return st, true
-		case uriCol:
-			return styleMuted, true
+// minWidth is the narrowest the columns can get, separators included.
+func minWidth(cols []runCol) int {
+	w := len(cols) - 1
+	for _, c := range cols {
+		if c.min > 0 {
+			w += c.min
+		} else {
+			w += c.width
 		}
-		return lipgloss.Style{}, false
+	}
+	return w
+}
+
+// lastMetric returns the index of the right-most metric column, or -1.
+func lastMetric(cols []runCol, metrics []string) int {
+	for i := len(cols) - 1; i >= 0; i-- {
+		for _, m := range metrics {
+			if strings.TrimSuffix(strings.TrimSuffix(cols[i].title, " ↓"), " ↑") == metricTitle(m) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// metricTitle shortens a metric key for the table header. Ultralytics logs
+// box metrics as "metrics/<name>B" (from "<name>(B)"): both prefix and suffix
+// are dropped, so "metrics/mAP50-95B" is shown as "mAP50-95".
+func metricTitle(key string) string {
+	name, ok := strings.CutPrefix(key, "metrics/")
+	if !ok {
+		return key
+	}
+	return strings.TrimSuffix(name, "B")
+}
+
+// uriWidth fits the longest model URI among loaded runs.
+func (a *App) uriWidth(t *runsTab) int {
+	w := len("Model URI")
+	for _, r := range t.runs {
+		w = max(w, len(a.modelURIText(r)))
+	}
+	return w
+}
+
+// expandedNameWidth is runNameWidth, or while expanded the longest run name
+// on screen (stable as the cursor moves within the page).
+func (a *App) expandedNameWidth(t *runsTab) int {
+	w := runNameWidth
+	if !t.expanded {
+		return w
+	}
+	end := min(len(t.runs), t.tbl.offset+t.tbl.height)
+	for _, r := range t.runs[t.tbl.offset:end] {
+		w = max(w, lipgloss.Width(r.Info.RunName))
+	}
+	return w
+}
+
+// startedValue formats start time to fit the column: date only when narrow.
+func startedValue(width int) func(mlflow.Run) string {
+	layout := "2006-01-02 15:04"
+	if width < startedWidth {
+		layout = "2006-01-02"
+	}
+	return func(r mlflow.Run) string {
+		if r.Info.StartTime == 0 {
+			return "—"
+		}
+		return time.UnixMilli(int64(r.Info.StartTime)).Format(layout)
 	}
 }
 

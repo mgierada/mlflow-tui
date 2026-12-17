@@ -36,7 +36,7 @@ type Config struct {
 }
 
 const (
-	defaultMetrics   = "mAP,precision,recall"
+	defaultMetrics   = "metrics/mAP50-95B,metrics/mAP50B,metrics/precisionB,metrics/recallB"
 	defaultModelPath = "a_model"
 	defaultPageSize  = 50
 	defaultTokenType = "id"

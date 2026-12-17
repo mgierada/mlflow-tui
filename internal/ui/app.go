@@ -99,7 +99,7 @@ type clearStatusMsg struct{ id int }
 func New(cfg config.Config, client *mlflow.Client, tokens mlflow.TokenSource) *App {
 	in := textinput.New()
 	in.Prompt = "/ "
-	in.Placeholder = "fuzzy run name, or runs:/<run_id>/… — enter to apply, esc to close"
+	in.Placeholder = "fuzzy run name or runs:/<id>, plus dates: 7d 24h today 2026-12-05 >2026-12-01 <2026-12-10"
 
 	return &App{
 		cfg:      cfg,
@@ -654,7 +654,13 @@ func (a *App) filterLine() string {
 	}
 	parts := []string{}
 	if t.filter != "" {
-		parts = append(parts, styleWarn.Render("filter: "+t.filter))
+		q := mlflow.ParseQuery(t.filter, t.filterNow())
+		if q.Text != "" {
+			parts = append(parts, styleWarn.Render("filter: "+q.Text))
+		}
+		if r := q.DateRange(); r != "" {
+			parts = append(parts, styleWarn.Render("started "+r))
+		}
 	} else {
 		parts = append(parts, styleMuted.Render("no filter (/ to search)"))
 	}
@@ -681,7 +687,7 @@ func (a *App) runsBody() string {
 	case len(t.runs) == 0:
 		return styleMuted.Render("No runs match.")
 	}
-	return t.tbl.render(a.runColumns(t), a.runRows(t), a.runStyler(t))
+	return t.tbl.render(a.runTable(t))
 }
 
 func (a *App) footer() string {

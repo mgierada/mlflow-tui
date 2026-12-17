@@ -21,7 +21,7 @@ var keys = keyMap{
 	Bottom:      key.NewBinding(key.WithKeys("G", "end"), key.WithHelp("G", "bottom (loads more)")),
 	NextTab:     key.NewBinding(key.WithKeys("L", "tab", "]"), key.WithHelp("L/tab/]", "next experiment")),
 	PrevTab:     key.NewBinding(key.WithKeys("H", "shift+tab", "["), key.WithHelp("H/S-tab/[", "prev experiment")),
-	Filter:      key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "fuzzy filter (name or runs:/ uri)")),
+	Filter:      key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter: fuzzy name, runs:/ uri, dates (7d, >2026-12-01)")),
 	ClearFilter: key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "clear filter / back")),
 	Sort:        key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "cycle sort column")),
 	SortDir:     key.NewBinding(key.WithKeys("S"), key.WithHelp("S", "flip sort direction")),

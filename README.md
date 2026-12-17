@@ -39,8 +39,10 @@ experiments, runs, details and artifacts without leaving the keyboard — then c
 - **One tab per experiment** – every active experiment gets a tab; runs load only when you open it.
 - **Fast by default** – runs are fetched 50 at a time and the next page loads as you scroll toward
   the end, so even experiments with thousands of runs open instantly.
-- **Runs table** – status, run name, the metrics you choose (`mAP`, `precision`, `recall`, …),
-  start time and model URI.
+- **Runs table** – status, run name, the metrics you choose (by default Ultralytics' `mAP50-95`,
+  `mAP50`, `precision`, `recall`), start time and model URI.
+- **Fits any terminal** – the run name takes all spare width; on narrow terminals the model URI
+  shrinks first, the start time drops to date only, then metric columns hide from the right.
 - **Correct model URIs** – resolved from MLflow 3 logged models (`runs:/<run_id>/<model name>`),
   falling back to the MLflow 2 `mlflow.log-model.history` tag. `y` copies it.
 - **Server-side sort** – `s` cycles the sort column, `S` flips direction; newest first by default.
@@ -48,7 +50,17 @@ experiments, runs, details and artifacts without leaving the keyboard — then c
 
 **Fuzzy filter** – `/` matches run names as a subsequence (`rfdtr` → `rfdetr-base-…`). The filter
 runs on the server, so pagination stays correct. Paste a `runs:/…` URI or a run ID to jump to that
-run:
+run. Add date tokens to filter by start time, alone or with a name (`/rfdtr 7d`):
+
+| Token | Runs started |
+|---|---|
+| `24h`, `7d`, `2w` | in the last 24 hours / 7 days / 2 weeks |
+| `today`, `yesterday` | on that day |
+| `2026-12-05` | on that day |
+| `>2026-12-01`, `>=2026-12-01` | after / on or after that day |
+| `<2026-12-10`, `<=2026-12-10` | before / on or before that day |
+
+Several date tokens combine (`>=2026-12-01 <2026-12-10`).
 
 <img alt="Runs filtered with the fuzzy query rfdtr" src="assets/screenshots/filter.png">
 
@@ -121,7 +133,7 @@ set.
 | `MLFLOW_USER_POOL_ID` | no | Not needed by `USER_PASSWORD_AUTH`; accepted for compatibility |
 | `MLFLOW_COGNITO_ENDPOINT` | no | Override the Cognito IDP URL (e.g. a VPC endpoint) |
 | `MLFLOW_TUI_TOKEN_TYPE` | no | Bearer token to send: `id` (default) or `access` |
-| `MLFLOW_TUI_METRICS` | no | Metric columns, comma separated. Default `mAP,precision,recall` |
+| `MLFLOW_TUI_METRICS` | no | Metric keys for the table, comma separated. Default `metrics/mAP50-95B,metrics/mAP50B,metrics/precisionB,metrics/recallB` (headers drop the `metrics/` prefix and `B` suffix) |
 | `MLFLOW_TUI_MODEL_PATH` | no | Model path used when a run has no logged model. Default `a_model` |
 | `MLFLOW_TUI_PAGE_SIZE` | no | Runs per request. Default `50` |
 
@@ -137,7 +149,7 @@ set.
 | `ctrl+d` / `ctrl+u` | Half page down / up |
 | `gg` / `G` | Top / bottom (loads more runs) |
 | `L` / `H`, `tab` / `shift+tab`, `]` / `[` | Next / previous experiment |
-| `/` | Fuzzy filter runs; in details, search the details |
+| `/` | Filter runs by fuzzy name, `runs:/` URI or date tokens; in details, search the details |
 | `esc` | Clear filter or search, or go back |
 | `s` / `S` | Cycle sort column / flip direction |
 | `space` | Toggle wide run name column |

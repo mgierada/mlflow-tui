@@ -352,26 +352,92 @@ func TestDetailsSearchAndBackKeys(t *testing.T) {
 	}
 }
 
+// nameWidth returns the laid-out run name column width at the given terminal width.
+func nameWidth(app *App, width int) int {
+	app.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+	cols, _, _ := app.runTable(app.tabs[0])
+	return cols[1].width
+}
+
+func titles(cols []column) string {
+	var out []string
+	for _, c := range cols {
+		out = append(out, c.title)
+	}
+	return strings.Join(out, "|")
+}
+
+func TestRunNameFillsSpareWidth(t *testing.T) {
+	app, _ := newTestApp(t, 10)
+	narrow, wide := nameWidth(app, 160), nameWidth(app, 240)
+	if wide-narrow != 80 {
+		t.Fatalf("run name should take all extra width: %d at 160, %d at 240", narrow, wide)
+	}
+	cols, rows, _ := app.runTable(app.tabs[0])
+	total := len(cols) - 1
+	for _, c := range cols {
+		total += c.width
+	}
+	if total != 240 || len(rows[0]) != len(cols) {
+		t.Fatalf("table width %d, row cells %d, cols %d", total, len(rows[0]), len(cols))
+	}
+}
+
+func TestNarrowTerminalHidesMetricsFromRight(t *testing.T) {
+	app, _ := newTestApp(t, 10)
+	app.cfg.Metrics = []string{"mAP", "precision", "recall"}
+	app.tabs[0].runs[0].Info.StartTime = 1797344075624
+	app.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	cols, rows, _ := app.runTable(app.tabs[0])
+	got := titles(cols)
+	if strings.Contains(got, "recall") || !strings.Contains(got, "precision") {
+		t.Fatalf("expected recall hidden first, got %s", got)
+	}
+	if len(rows[0]) != len(cols) {
+		t.Fatal("rows must match visible columns")
+	}
+	started := cols[len(cols)-2]
+	if started.width != startedNarrow || len(rows[0][len(cols)-2]) != len("2006-01-02") {
+		t.Fatalf("started should be date-only when narrow: %+v %q", started, rows[0][len(cols)-2])
+	}
+}
+
 func TestSpaceTogglesWideRunName(t *testing.T) {
 	app, _ := newTestApp(t, 10)
 	tab := app.tabs[0]
 	tab.runs[0].Info.RunName = strings.Repeat("long-name-", 8)
-	if w := app.runColumns(tab)[1].width; w != runNameWidth {
-		t.Fatalf("default width %d", w)
+	base := nameWidth(app, 120)
+	space := func() {
+		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+		run(app, cmd)
 	}
-	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
-	run(app, cmd)
-	if w := app.runColumns(tab)[1].width; w != 80 {
-		t.Fatalf("expanded width %d, want 80", w)
+	space()
+	if w := nameWidth(app, 120); w != 80 {
+		t.Fatalf("expanded width %d, want 80 (base %d)", w, base)
 	}
 	press(app, "j")
-	if w := app.runColumns(tab)[1].width; w != 80 {
+	if w := nameWidth(app, 120); w != 80 {
 		t.Fatalf("width should stay expanded after moving, got %d", w)
 	}
-	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
-	run(app, cmd)
-	if w := app.runColumns(tab)[1].width; w != runNameWidth {
-		t.Fatalf("second space should collapse, got %d", w)
+	space()
+	if w := nameWidth(app, 120); w != base {
+		t.Fatalf("second space should collapse to %d, got %d", base, w)
+	}
+}
+
+func TestDateTokenFilterSentToServer(t *testing.T) {
+	app, fs := newTestApp(t, 10)
+	press(app, "/")
+	for _, r := range "r 7d" {
+		press(app, string(r))
+	}
+	press(app, "enter")
+	last := fs.filters[len(fs.filters)-1]
+	if !strings.HasPrefix(last, "attributes.run_name ILIKE '%r%' AND attributes.start_time >= ") {
+		t.Fatalf("filter = %q", last)
+	}
+	if line := app.filterLine(); !strings.Contains(line, "started since") {
+		t.Fatalf("filter line should show date range: %q", line)
 	}
 }
 
@@ -399,5 +465,34 @@ func TestCopyWhileModelURIPendingDoesNotCopyFallback(t *testing.T) {
 	app.copyModelURI(tab.runs[0])
 	if !strings.Contains(app.status, "still loading") {
 		t.Fatalf("status = %q", app.status)
+	}
+}
+
+func TestMetricTitle(t *testing.T) {
+	cases := map[string]string{
+		"metrics/mAP50-95B":  "mAP50-95",
+		"metrics/mAP50B":     "mAP50",
+		"metrics/precisionB": "precision",
+		"mAP":                "mAP",
+		"val/box_loss":       "val/box_loss",
+	}
+	for in, want := range cases {
+		if got := metricTitle(in); got != want {
+			t.Errorf("metricTitle(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestSortByUltralyticsMetricUsesFullKey(t *testing.T) {
+	app, fs := newTestApp(t, 10)
+	app.cfg.Metrics = []string{"metrics/mAP50-95B"}
+	press(app, "s") // run name
+	press(app, "s") // mAP50-95
+	if got := fs.orderBys[len(fs.orderBys)-1][0]; got != "metrics.`metrics/mAP50-95B` DESC" {
+		t.Fatalf("order_by = %q", got)
+	}
+	cols, _, _ := app.runTable(app.tabs[0])
+	if !strings.Contains(titles(cols), "mAP50-95 ↓") {
+		t.Fatalf("header should show short sorted title: %s", titles(cols))
 	}
 }

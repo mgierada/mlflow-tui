@@ -150,24 +150,24 @@ var (
 	runIDRe  = regexp.MustCompile(`^[0-9a-fA-F]{32}$`)
 )
 
-// RunFilter turns user input into an MLflow search filter.
+// nameClause turns the text part of a query into a filter clause.
 //
 // A runs:/ URI or bare run id becomes an exact run_id match. Anything else is a
 // fuzzy subsequence match on run name: "mdl" -> run_name ILIKE '%m%d%l%'.
-func RunFilter(query string) string {
-	query = strings.TrimSpace(query)
-	if query == "" {
+func nameClause(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
 		return ""
 	}
-	if m := runURIRe.FindStringSubmatch(query); m != nil {
+	if m := runURIRe.FindStringSubmatch(text); m != nil {
 		return "attributes.run_id = '" + strings.ToLower(m[1]) + "'"
 	}
-	if runIDRe.MatchString(query) {
-		return "attributes.run_id = '" + strings.ToLower(query) + "'"
+	if runIDRe.MatchString(text) {
+		return "attributes.run_id = '" + strings.ToLower(text) + "'"
 	}
 	var b strings.Builder
 	b.WriteString("%")
-	for _, r := range query {
+	for _, r := range text {
 		if r == ' ' {
 			continue
 		}

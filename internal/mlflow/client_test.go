@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type staticToken string
@@ -25,7 +26,7 @@ func TestRunFilter(t *testing.T) {
 		"runs:/" + id + "/a_model": "attributes.run_id = '" + strings.ToLower(id) + "'",
 	}
 	for in, want := range cases {
-		if got := RunFilter(in); got != want {
+		if got := RunFilter(in, time.Now()); got != want {
 			t.Errorf("RunFilter(%q) = %q, want %q", in, got, want)
 		}
 	}
