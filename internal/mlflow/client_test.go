@@ -94,7 +94,7 @@ func TestGetArtifactTruncates(t *testing.T) {
 	defer srv.Close()
 
 	data, truncated, err := NewClient(srv.URL, staticToken("t")).
-		GetArtifact(context.Background(), "r", "big.txt")
+		GetArtifact(context.Background(), "r", "big.txt", MaxArtifactPreview)
 	if err != nil || !truncated || len(data) != MaxArtifactPreview {
 		t.Fatalf("len=%d truncated=%v err=%v", len(data), truncated, err)
 	}

@@ -13,7 +13,7 @@ import (
 	"github.com/mgierada/mlflow-tui/internal/mlflow"
 )
 
-// artifactsView browses a run's artifact tree and previews text files.
+// artifactsView browses a run's artifact tree and previews text files and images.
 type artifactsView struct {
 	run     mlflow.Run
 	runID   string
@@ -27,6 +27,7 @@ type artifactsView struct {
 	// preview state; previewPath != "" means the preview pane is open.
 	previewPath string
 	previewErr  error
+	previewImg  *previewImage // set when the previewed file is a decoded image
 }
 
 type artifactListMsg struct {
@@ -39,6 +40,8 @@ type artifactContentMsg struct {
 	runID, path string
 	data        []byte
 	truncated   bool
+	img         *previewImage // set instead of data for image artifacts
+	note        string        // why an image isn't shown, e.g. too large
 	err         error
 }
 
@@ -57,8 +60,30 @@ func (a *App) fetchArtifact(runID, p string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := requestCtx()
 		defer cancel()
-		data, truncated, err := client.GetArtifact(ctx, runID, p)
+		data, truncated, err := client.GetArtifact(ctx, runID, p, mlflow.MaxArtifactPreview)
 		return artifactContentMsg{runID: runID, path: p, data: data, truncated: truncated, err: err}
+	}
+}
+
+// fetchImage downloads and decodes an image artifact off the UI goroutine.
+func (a *App) fetchImage(runID, p string) tea.Cmd {
+	client := a.client
+	return func() tea.Msg {
+		ctx, cancel := requestCtx()
+		defer cancel()
+		msg := artifactContentMsg{runID: runID, path: p}
+		data, truncated, err := client.GetArtifact(ctx, runID, p, maxImageBytes)
+		if err != nil {
+			msg.err = err
+			return msg
+		}
+		img, err := decodePreviewImage(data, truncated)
+		if err != nil {
+			msg.note = err.Error()
+			return msg
+		}
+		msg.img = &img
+		return msg
 	}
 }
 
@@ -88,6 +113,11 @@ func (a *App) handleArtifactContent(msg artifactContentMsg) {
 		return
 	}
 	a.arts.previewErr = msg.err
+	if msg.img != nil || msg.note != "" {
+		a.arts.previewImg = msg.img
+		a.viewport.SetContent(styleWarn.Render(msg.note))
+		return
+	}
 	a.viewport.SetContent(previewText(msg.data, msg.truncated, a.width))
 	a.viewport.GotoTop()
 }
@@ -163,9 +193,16 @@ func (a *App) openArtifactAt(i int) tea.Cmd {
 	if f.IsDir {
 		return a.enterDir(f.Path)
 	}
-	v.previewPath, v.previewErr = f.Path, nil
+	v.previewPath, v.previewErr, v.previewImg = f.Path, nil, nil
 	a.viewport.SetContent(styleMuted.Render("loading " + f.Path + " …"))
-	return a.fetchArtifact(v.runID, f.Path)
+	if !isImagePath(f.Path) {
+		return a.fetchArtifact(v.runID, f.Path)
+	}
+	if !sharpImages(a.imageProtocol) {
+		a.viewport.SetContent(styleMuted.Render(noImageSupportHint))
+		return nil
+	}
+	return a.fetchImage(v.runID, f.Path)
 }
 
 func (a *App) enterDir(dir string) tea.Cmd {
@@ -187,6 +224,9 @@ func (a *App) artifactsBody() string {
 		if v.previewErr != nil {
 			return styleError.Render("preview failed: "+v.previewErr.Error()) + "\n" +
 				styleMuted.Render("Artifacts may live in a store the server does not proxy.")
+		}
+		if v.previewImg != nil {
+			return styleMuted.Render(v.previewImg.info)
 		}
 		return a.viewport.View()
 	}
@@ -219,6 +259,30 @@ func (a *App) artifactsBody() string {
 		return styleMuted, col == 1
 	}
 	return v.tbl.render(cols, rows, styler)
+}
+
+// imagePreviewRow is the screen row where a previewed image starts: below the
+// title bar, the breadcrumb and the image info line.
+const imagePreviewRow = 3
+
+// previewImages returns the picture to draw over the view, if one is shown.
+func (a *App) previewImages() []tea.Image {
+	img := a.arts.previewImg
+	if img == nil || a.help || a.currentView() != viewArtifacts || a.arts.previewPath == "" {
+		return nil
+	}
+	// The footer takes the last row.
+	height := a.height - imagePreviewRow - 1
+	if height < 1 || a.width < 1 {
+		return nil
+	}
+	return []tea.Image{{
+		Image:  img.img,
+		Key:    a.arts.runID + "/" + a.arts.previewPath,
+		Y:      imagePreviewRow,
+		Width:  a.width,
+		Height: height,
+	}}
 }
 
 func (a *App) artifactsTitle() string {

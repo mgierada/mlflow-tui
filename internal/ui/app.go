@@ -74,8 +74,11 @@ type App struct {
 
 	help     bool
 	pendingG bool
-	status   string
-	statusID int
+
+	// imageProtocol is how the terminal draws pictures; Auto until detected.
+	imageProtocol tea.ImageProtocol
+	status        string
+	statusID      int
 
 	width, height int
 }
@@ -113,9 +116,10 @@ func New(cfg config.Config, client *mlflow.Client, tokens mlflow.TokenSource) *A
 	}
 }
 
-// Init starts the spinner and authenticates immediately.
+// Init starts the spinner, authenticates immediately and asks the terminal
+// whether it can draw images.
 func (a *App) Init() tea.Cmd {
-	return tea.Batch(a.spinner.Tick, a.authenticate())
+	return tea.Batch(a.spinner.Tick, a.authenticate(), tea.RequestImageSupport)
 }
 
 func (a *App) authenticate() tea.Cmd {
@@ -145,6 +149,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		a.resize(msg.Width, msg.Height)
+		return a, nil
+
+	case tea.ImageSupportMsg:
+		a.imageProtocol = msg.Protocol
 		return a, nil
 
 	case spinner.TickMsg:
@@ -577,6 +585,7 @@ func (a *App) handleWheel(m tea.Mouse) tea.Cmd {
 // View renders the full-screen UI.
 func (a *App) View() tea.View {
 	v := tea.NewView(a.render())
+	v.Images = a.previewImages()
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = "mlflow-tui"
