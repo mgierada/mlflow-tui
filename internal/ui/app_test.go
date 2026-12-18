@@ -27,6 +27,9 @@ type fakeServer struct {
 	totalRuns int
 	filters   []string
 	orderBys  [][]string
+	// artifacts maps an artifact path to its bytes; all are listed at the root.
+	artifacts  map[string][]byte
+	downloaded []string
 }
 
 func (f *fakeServer) handler(t *testing.T) http.Handler {
@@ -77,6 +80,22 @@ func (f *fakeServer) handler(t *testing.T) http.Handler {
 		_, _ = w.Write([]byte(`{"models":[
 			{"info":{"model_id":"m-other","name":"stale_model","source_run_id":"` + run0 + `"}},
 			{"info":{"model_id":"m-1","name":"multimodel_with_mods_hf_yolov8_model","source_run_id":"` + run0 + `"}}]}`))
+	})
+	mux.HandleFunc("/api/2.0/mlflow/artifacts/list", func(w http.ResponseWriter, _ *http.Request) {
+		var resp struct {
+			Files []mlflow.FileInfo `json:"files"`
+		}
+		for p, data := range f.artifacts {
+			resp.Files = append(resp.Files, mlflow.FileInfo{Path: p, FileSize: mlflow.Int64(len(data))})
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	})
+	mux.HandleFunc("/get-artifact", func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Query().Get("path")
+		f.mu.Lock()
+		f.downloaded = append(f.downloaded, p)
+		f.mu.Unlock()
+		_, _ = w.Write(f.artifacts[p])
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("unexpected request %s", r.URL)

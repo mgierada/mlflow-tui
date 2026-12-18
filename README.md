@@ -74,7 +74,10 @@ column to fit, and `space` again narrows it:
 
 <img alt="Run details with search matches highlighted" src="assets/screenshots/details.png">
 
-**Artifacts** – `a` browses the run's artifact tree and previews text files (up to 256 KB):
+**Artifacts** – `a` browses the run's artifact tree and previews text files (up to 256 KB) and
+images (PNG, JPEG, GIF up to 10 MB), drawn with the Kitty graphics protocol in kitty, Ghostty and Rex,
+iTerm2 images in iTerm2 and WezTerm, or Sixel elsewhere. Inside tmux, images need
+`set -g allow-passthrough on`; terminals that can't draw pictures show a hint instead:
 
 <img alt="Artifact preview of a training config" src="assets/screenshots/artifacts-preview.png" width="60%">
 

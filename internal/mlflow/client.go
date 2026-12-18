@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// MaxArtifactPreview caps how many bytes of an artifact are downloaded for preview.
+// MaxArtifactPreview caps how many bytes of a text artifact are downloaded for preview.
 const MaxArtifactPreview = 256 * 1024
 
 // TokenSource yields a bearer token for each request.
@@ -167,21 +167,23 @@ func (c *Client) ListArtifacts(ctx context.Context, runID, path string) ([]FileI
 	return resp.Files, err
 }
 
-// GetArtifact downloads up to MaxArtifactPreview bytes of an artifact. truncated
-// reports whether the artifact was larger than that.
-func (c *Client) GetArtifact(ctx context.Context, runID, path string) (data []byte, truncated bool, err error) {
+// GetArtifact downloads up to limit bytes of an artifact. truncated reports
+// whether the artifact was larger than that.
+func (c *Client) GetArtifact(
+	ctx context.Context, runID, path string, limit int,
+) (data []byte, truncated bool, err error) {
 	q := url.Values{"run_id": {runID}, "path": {path}}
 	resp, err := c.send(ctx, http.MethodGet, "/get-artifact", q, nil)
 	if err != nil {
 		return nil, false, err
 	}
 	defer resp.Body.Close()
-	data, err = io.ReadAll(io.LimitReader(resp.Body, MaxArtifactPreview+1))
+	data, err = io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
 		return nil, false, err
 	}
-	if len(data) > MaxArtifactPreview {
-		return data[:MaxArtifactPreview], true, nil
+	if len(data) > limit {
+		return data[:limit], true, nil
 	}
 	return data, false, nil
 }
