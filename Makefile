@@ -2,6 +2,7 @@
 
 BIN     := bin/mlflow-tui
 PKG     := ./cmd/mlflow-tui
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 .DEFAULT_GOAL := help
 
@@ -11,7 +12,7 @@ help: ## list targets
 	@grep -hE '^[a-z-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
 build: ## build the binary into bin/
-	go build -o $(BIN) $(PKG)
+	go build -ldflags "-X main.version=$(VERSION)" -o $(BIN) $(PKG)
 
 run: build ## build and launch the TUI
 	$(BIN)

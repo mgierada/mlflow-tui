@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/mgierada/mlflow-tui/internal/config"
 	"github.com/mgierada/mlflow-tui/internal/mlflow"
@@ -113,7 +114,7 @@ func newTestApp(t *testing.T, total int) (*App, *fakeServer) {
 
 	cfg := config.Config{TrackingURI: srv.URL, Metrics: []string{"mAP"}, ModelPath: "a_model", PageSize: 20}
 	tokens := staticTokens{}
-	app := New(cfg, mlflow.NewClient(srv.URL, tokens), tokens)
+	app := New(cfg, mlflow.NewClient(srv.URL, tokens), tokens, "0.2.1")
 	app.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
 	run(app, app.authenticate())
 	if app.phase != phaseReady {
@@ -407,6 +408,29 @@ func TestPasteIgnoredWithoutActiveInput(t *testing.T) {
 	paste(app, "abc")
 	if app.input.Value() != "" || app.tabs[0].filter != "" || len(fs.filters) != before {
 		t.Fatal("paste outside an input should do nothing")
+	}
+}
+
+func TestFooterShowsVersionBottomRight(t *testing.T) {
+	app, _ := newTestApp(t, 1)
+	for _, width := range []int{160, 80, 40, 3} {
+		app.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+		lines := strings.Split(ansi.Strip(app.render()), "\n")
+		last := lines[len(lines)-1]
+		if got := ansi.StringWidth(last); got != width {
+			t.Fatalf("width %d: footer is %d cells: %q", width, got, last)
+		}
+		if width >= 40 && !strings.HasSuffix(last, " v0.2.1") {
+			t.Fatalf("width %d: footer = %q", width, last)
+		}
+	}
+}
+
+func TestVersionLabel(t *testing.T) {
+	for in, want := range map[string]string{"0.2.1": "v0.2.1", "v0.2.1": "v0.2.1", "dev": "dev", "": ""} {
+		if got := versionLabel(in); got != want {
+			t.Errorf("versionLabel(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

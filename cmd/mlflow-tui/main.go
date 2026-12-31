@@ -60,6 +60,6 @@ func run() error {
 	})
 	client := mlflow.NewClient(cfg.TrackingURI, tokens)
 
-	_, err = tea.NewProgram(ui.New(cfg, client, tokens)).Run()
+	_, err = tea.NewProgram(ui.New(cfg, client, tokens, resolvedVersion())).Run()
 	return err
 }

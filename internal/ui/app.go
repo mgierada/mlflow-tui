@@ -80,6 +80,7 @@ type App struct {
 	status        string
 	statusID      int
 
+	version       string
 	width, height int
 }
 
@@ -98,8 +99,8 @@ type statusMsg struct{ text string }
 
 type clearStatusMsg struct{ id int }
 
-// New builds the app. Authentication starts in Init.
-func New(cfg config.Config, client *mlflow.Client, tokens mlflow.TokenSource) *App {
+// New builds the app; version is shown in the footer. Authentication starts in Init.
+func New(cfg config.Config, client *mlflow.Client, tokens mlflow.TokenSource, version string) *App {
 	in := textinput.New()
 	in.Prompt = "/ "
 	in.Placeholder = "fuzzy run name or runs:/<id>, plus dates: 7d 24h today 2026-12-05 >2026-12-01 <2026-12-10"
@@ -108,6 +109,7 @@ func New(cfg config.Config, client *mlflow.Client, tokens mlflow.TokenSource) *A
 		cfg:      cfg,
 		client:   client,
 		tokens:   tokens,
+		version:  versionLabel(version),
 		views:    []viewID{viewRuns},
 		spinner:  spinner.New(spinner.WithSpinner(spinner.Dot)),
 		viewport: viewport.New(),
@@ -729,7 +731,19 @@ func (a *App) footer() string {
 	default:
 		hints = "enter details · / filter · s sort · space expand · H/L tabs · y copy uri · a artifacts · ? help · q quit"
 	}
-	return styleMuted.Render(fit(hints, a.width, false))
+	hintsWidth := a.width - lipgloss.Width(a.version) - 1
+	if a.version == "" || hintsWidth < 1 {
+		return styleMuted.Render(fit(hints, a.width, false))
+	}
+	return styleMuted.Render(fit(hints, hintsWidth, false) + " " + a.version)
+}
+
+// versionLabel adds the "v" that release builds leave out ("0.2.1" -> "v0.2.1").
+func versionLabel(version string) string {
+	if version != "" && version[0] >= '0' && version[0] <= '9' {
+		return "v" + version
+	}
+	return version
 }
 
 func matches(msg tea.KeyPressMsg, b key.Binding) bool { return key.Matches(msg, b) }
