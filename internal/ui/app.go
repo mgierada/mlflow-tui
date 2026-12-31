@@ -208,6 +208,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		return a, a.handleKey(msg)
+
+	case tea.PasteMsg:
+		return a, a.handlePaste(msg)
 	}
 	return a, nil
 }
@@ -329,6 +332,17 @@ func (a *App) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 }
 
+// handlePaste feeds pasted text to the active input, if any.
+func (a *App) handlePaste(msg tea.PasteMsg) tea.Cmd {
+	switch {
+	case a.filtering:
+		return a.feedFilter(msg)
+	case a.search.active:
+		return a.feedSearch(msg)
+	}
+	return nil
+}
+
 func (a *App) handleStartupKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case matches(msg, keys.Quit):
@@ -423,7 +437,7 @@ func (a *App) applyFilter(t *runsTab, value string) tea.Cmd {
 	return a.reload(t)
 }
 
-// updateFilter feeds the filter input and schedules a debounced search.
+// updateFilter handles keys while the filter input is active.
 func (a *App) updateFilter(msg tea.KeyPressMsg) tea.Cmd {
 	t := a.currentTab()
 	switch msg.String() {
@@ -436,6 +450,12 @@ func (a *App) updateFilter(msg tea.KeyPressMsg) tea.Cmd {
 		a.input.Blur()
 		return nil
 	}
+	return a.feedFilter(msg)
+}
+
+// feedFilter passes a key or paste to the filter input and schedules a
+// debounced search.
+func (a *App) feedFilter(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	a.input, cmd = a.input.Update(msg)
 	a.filterSeq++

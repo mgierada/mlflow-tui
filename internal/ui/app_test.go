@@ -167,6 +167,12 @@ func press(app *App, k string) {
 	run(app, cmd)
 }
 
+// paste delivers text the way a terminal does with bracketed paste.
+func paste(app *App, text string) {
+	_, cmd := app.Update(tea.PasteMsg{Content: text})
+	run(app, cmd)
+}
+
 func TestStartupLoadsTabsAndFirstPageOnly(t *testing.T) {
 	app, fs := newTestApp(t, 100)
 	if len(app.tabs) != 2 {
@@ -368,6 +374,39 @@ func TestDetailsSearchAndBackKeys(t *testing.T) {
 		if app.currentView() != viewRuns {
 			t.Fatalf("%q should go back from details", k)
 		}
+	}
+}
+
+func TestPasteRunIDIntoFilter(t *testing.T) {
+	const runID = "e9b51b614b8b41f4b23e896951cee94a"
+	for _, text := range []string{runID, runID + "\n", "runs:/" + runID + "/a_model"} {
+		app, fs := newTestApp(t, 10)
+		press(app, "/")
+		paste(app, text)
+		press(app, "enter")
+		want := "attributes.run_id = '" + runID + "'"
+		if last := fs.filters[len(fs.filters)-1]; last != want {
+			t.Fatalf("paste %q: filter = %q, want %q", text, last, want)
+		}
+	}
+}
+
+func TestPasteIntoDetailsSearch(t *testing.T) {
+	app, _ := newTestApp(t, 10)
+	press(app, "enter")
+	press(app, "/")
+	paste(app, "mAP")
+	if app.search.query != "mAP" || len(app.search.matches) == 0 {
+		t.Fatalf("query = %q, matches = %v", app.search.query, app.search.matches)
+	}
+}
+
+func TestPasteIgnoredWithoutActiveInput(t *testing.T) {
+	app, fs := newTestApp(t, 10)
+	before := len(fs.filters)
+	paste(app, "abc")
+	if app.input.Value() != "" || app.tabs[0].filter != "" || len(fs.filters) != before {
+		t.Fatal("paste outside an input should do nothing")
 	}
 }
 

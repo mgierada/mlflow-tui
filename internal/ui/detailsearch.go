@@ -105,7 +105,7 @@ func (a *App) clearSearch() {
 	a.refreshDetail()
 }
 
-// updateSearch feeds the search input; matches update on every keystroke.
+// updateSearch handles keys while the search input is active.
 func (a *App) updateSearch(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "enter":
@@ -118,6 +118,11 @@ func (a *App) updateSearch(msg tea.KeyPressMsg) tea.Cmd {
 		a.clearSearch()
 		return nil
 	}
+	return a.feedSearch(msg)
+}
+
+// feedSearch passes a key or paste to the search input and updates matches.
+func (a *App) feedSearch(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	a.search.input, cmd = a.search.input.Update(msg)
 	if v := a.search.input.Value(); v != a.search.query {
